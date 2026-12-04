@@ -1,0 +1,476 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amsfonts}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage[table]{xcolor}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{microtype}
+\usepackage{balance}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{tracebg}{HTML}{EDF5F0}
+\definecolor{warnbg}{HTML}{FBF0F0}
+\definecolor{subheadfg}{HTML}{334155}
+
+\newcommand{\topic}[1]{\smallskip\noindent\textbf{#1.}\ }
+\newcommand{\subhdr}[2]{\multicolumn{#1}{@{}l@{}}{\textit{\textcolor{subheadfg}{#2}}}}
+
+\setlist[itemize]{leftmargin=1.35em, topsep=2.0pt, itemsep=1.5pt, parsep=0pt}
+\setlist[enumerate]{leftmargin=1.55em, topsep=2.0pt, itemsep=1.5pt, parsep=0pt}
+
+\setlength{\dbltextfloatsep}{9pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{7pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{9pt plus 2pt minus 2pt}
+\setlength{\floatsep}{7pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{2pt}
+
+\setcounter{topnumber}{2}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
+\setcounter{dbltopnumber}{2}
+\renewcommand{\topfraction}{0.90}
+\renewcommand{\bottomfraction}{0.90}
+\renewcommand{\textfraction}{0.08}
+\renewcommand{\dbltopfraction}{0.88}
+
+\begin{document}
+
+\title{Can We Trust the Reference?\\Reference Contamination and Directed\\Self-Screening in Audio-Visual Deepfake Detection}
+
+\author{
+\begin{tabular}{@{}c@{\hspace{26pt}}c@{\hspace{26pt}}c@{}}
+\large Ashish Mahajan & \large Karanveer Singh & \large Tejvir Singh Grewal \\[3pt]
+\texttt{\small amahajan6\_be23@thapar.edu} & \texttt{\small ksingh5\_be23@thapar.edu} & \texttt{\small tgrewal\_be23@thapar.edu} \\[11pt]
+\large Ruel Bhati & \large Ishan Pathak & \large Neeraj Kumar, \textit{Senior Member, IEEE} \\[3pt]
+\texttt{\small rbhati\_be23@thapar.edu} & \texttt{\small ipathak\_be23@thapar.edu} & \texttt{\small neeraj.kumar@thapar.edu} \\[10pt]
+\multicolumn{3}{c}{\normalsize\textit{Department of Computer Science and Engineering}} \\[1.5pt]
+\multicolumn{3}{c}{\normalsize\textit{Thapar Institute of Engineering and Technology}, Patiala, Punjab 147004, India}
+\end{tabular}
+}
+
+\maketitle
+
+\begin{abstract}
+Reference-guided audio-visual deepfake detectors verify a query video against enrolled reference clips of the claimed speaker, implicitly assuming that every enrolled reference is genuine. We audit this assumption on the frozen Referee detector across 100 speaker-matched identities (200 targets, including 88 held-out test-split fakes) from FakeAVCeleb paired with five-clip VoxCeleb2 galleries under clean, re-encoded sham, and source-matched manipulated references. Replacing a clean reference with a Wav2Lip-edited version of the same clip shifts Referee's real/fake logit margins downward across both deepfakes ($\Delta\text{margin} = -0.420$, $p = 1.7 \times 10^{-15}$) and real videos ($\Delta\text{margin} = -0.573$, $p = 3.9 \times 10^{-18}$), while matched H.264/AAC re-encoding causes zero decision flips. Global ROC-AUC changes minimally ($0.9776 \rightarrow 0.9768$), showing that contamination acts primarily as an operating-point bias toward ``real'' predictions: at the fixed $0.5$ threshold, voice-clone (RVFA) false-negative rate rises from $30.3\%$ to $36.4\%$ ($\Delta\text{margin} = -1.007$, $p = 2.3 \times 10^{-10}$) while real false-positive rate drops from $10.0\%$ to $5.0\%$. Audio-only HiFi-GAN resynthesis induces a smaller margin shift ($\Delta\text{margin} = -0.072$) with zero extra flips beyond its audio sham. In five-clip galleries, frozen face (0.506--0.534 AUC) and speaker (0.502 AUC) encoders fail to identify Wav2Lip-poisoned clips. Because Referee's cross-attention and identity supervision make its target slot sensitive to lip-sync artifacts while its reference slot is not, evaluating each gallery clip in the target slot (TRACE) achieves 0.968--0.974 screening AUC (0.966--0.969 with a single peer in $\mathcal{O}(K)$ passes), retains re-encoded clean shams at 82.4\% vs.\ 80.6\% native clean, and recovers Oracle Clean FNR/FPR operating points across 3,100 galleries up to 80\% contamination. On out-of-domain HiFi-GAN galleries, screening AUC drops to 0.718--0.720, defining the in-domain boundary of target-slot self-auditing.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Audio-visual deepfake detection, reference contamination, person-of-interest verification, gallery screening, calibration shift.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+
+\begin{figure*}[t!]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+    \caption{Overview of directed target-slot self-screening (TRACE) on speaker id00068 (40\% gallery contamination: $R_1^*, R_2^*$ Wav2Lip; $R_3$--$R_5$ clean). \textbf{(a)}~During offline enrollment, frozen Referee scores each gallery clip $R_i$ in the \emph{target} slot against peer clips $R_j$ in the \emph{reference} slot. Poisoned clips look benign in the reference slot ($0.99$--$1.00$ in rows $R_3$--$R_5$, columns~1--2) but collapse to $0.00$--$0.10$ when placed in the target slot (rows~1--2), allowing row-median trust $s_{\text{trust}}(R_i)$ at $\tau=0.5$ to prune $R_1^*, R_2^*$. \textbf{(b)}~At test time, incoming query $T$ is scored only against the trusted subset $\mathcal{G}^*$ with zero retraining.}
+    \label{fig:arch}
+\end{figure*}
+
+Audio-visual deepfake detection has shifted from single-clip artifact classification~\cite{faceforensics,lipforensics,realforensics,avoiddf} toward reference-guided person-of-interest (POI) verification~\cite{worldleaders,poiforensics,referee}. Rather than judging a suspect video $T$ in isolation, reference-guided detectors compare $T$ against one or more enrolled reference clips $R$ of the claimed speaker. Models such as Referee~\cite{referee} improve generalization on benchmarks like FakeAVCeleb~\cite{fakeavceleb} by verifying whether facial appearance, vocal traits, and audio-visual dynamics agree with the enrolled gallery.
+
+Standard evaluations assume that every enrolled reference clip $R$ is authentic. In practice, speaker galleries are rarely recorded in controlled studios; they are assembled from public interviews, social media uploads, or user-submitted clips. As lip-syncing~\cite{wav2lip} and neural vocoders~\cite{hifigan} become widespread, an enrollment gallery can absorb subtly edited recordings of the genuine speaker either through deliberate template poisoning~\cite{biggio_poison} or incidental scraping of post-processed media.
+
+We investigate two empirical questions on the frozen Referee detector~\cite{referee}:
+\begin{enumerate}
+    \item \textbf{Reference-side vulnerability:} When a clean reference clip is replaced by a subtly manipulated version of the \emph{same} speaker and source recording (no foreign donor identity), how do Referee's continuous logits and fixed-threshold decisions change beyond matched audio-video re-encoding?
+    \item \textbf{Offline gallery self-screening:} Given a five-clip speaker gallery containing an unknown fraction of poisoned clips, can contaminated references be filtered offline without retraining the detector or adding external models, and where does that screening break down?
+\end{enumerate}
+
+To separate generative artifacts from compression effects, we pair every manipulated reference with a matched sham control passed through the identical video/audio encoding and resampling pipeline. Across 100 speaker-matched identities (200 targets) from FakeAVCeleb and VoxCeleb2~\cite{voxceleb2} evaluated with synchronized, deterministic 3-second reference crops, matched H.264/AAC video re-encoding causes zero decision flips on both fakes and reals. Source-matched Wav2Lip~\cite{wav2lip} synthesis produces a systematic downward shift in real/fake logit margin on both fake targets ($\Delta\text{margin} = -0.420$, Wilcoxon $p = 1.7\times10^{-15}$) and real targets ($\Delta\text{margin} = -0.573$, $p = 3.9\times10^{-18}$). Global ROC-AUC barely changes ($0.9776 \rightarrow 0.9768$), demonstrating that contamination acts primarily as a downward calibration bias at the fixed $0.5$ threshold rather than a collapse in ranking separation: voice-clone (RVFA) false-negative rate (FNR) rises from 30.3\% to 36.4\% ($\Delta\text{margin} = -1.007$), while real false-positive rate (FPR) drops from 10.0\% to 5.0\%. Controlled audio resynthesis via HiFi-GAN~\cite{hifigan} induces a smaller additional margin shift ($\Delta\text{margin} = -0.072$) with zero extra flips beyond its matched audio sham.
+
+On multi-clip ($K=5$) galleries, off-the-shelf face recognition (InceptionResnetV1~\cite{facenet,vggface2}, 0.506--0.534 AUC) and speaker verification (ECAPA-TDNN~\cite{ecapa}, 0.502 AUC) fail to separate Wav2Lip-poisoned clips from clean clips because upper-face identity geometry and the original speech track remain intact. We therefore study \textbf{TRACE} (\emph{Target-Role Auditing via Consistency Evaluation}), an offline enrollment screen that evaluates each gallery clip $R_i$ in Referee's \emph{target} slot against peer clips $R_j$ in the \emph{reference} slot (Fig.~\ref{fig:arch}).
+
+Because Referee routes target tokens through a residual query stream and supervises its identity head with $\text{same\_identity} = 1 - \text{fake\_label}$ on FakeAVCeleb (where 73.6\% of training clips involve Wav2Lip), its two input slots behave asymmetrically: Wav2Lip clips placed in the target slot score median $P(\text{SameID}) = 0.0026$ against clean peers and $0.0174$ against other Wav2Lip peers, whereas clean targets paired with Wav2Lip references score $0.9883$. Our main contributions are:
+\begin{itemize}
+    \item \textbf{Controlled Vulnerability Audit:} Using matched sham controls and synchronized crops across 100 speaker-matched identities (including 88 held-out test-split fakes), we show that same-identity Wav2Lip reference contamination induces a downward logit calibration shift across both classes ($-0.42$ fake, $-0.57$ real; $-1.01$ on RVFA voice clones), shifting fixed-threshold FNR and FPR while leaving global ROC-AUC nearly unchanged.
+    \item \textbf{Directed Self-Screening and $\mathcal{O}(K)$ Variant:} We trace Referee's target/reference asymmetry to its cross-attention topology and training objective, show that directed screening outperforms fair symmetrized averaging ($0.968$--$0.974$ vs.\ $0.834$--$0.946$ AUC), passes a 2,000-pair video-sham control ($82.4\%$ vs.\ $80.6\%$ clean retention), matches full $K(K-1)$ screening using a single cyclic peer in $\mathcal{O}(K)$ passes ($0.966$--$0.969$ AUC), and restores clean FNR/FPR operating points across 3,100 galleries up to 80\% contamination.
+    \item \textbf{Out-of-Domain Scope Boundary:} Evaluating TRACE on 8,000 directed HiFi-GAN pairs shows that screening drops to $0.718$--$0.720$ AUC, establishing that target-slot self-screening requires target-slot sensitivity to the poisoning generator.
+\end{itemize}
+
+\section{Related Work}
+\label{sec:related}
+
+\topic{Single-Clip Audio-Visual Forgery Detection}
+Early visual detectors~\cite{faceforensics} and lip-motion classifiers such as LipForensics~\cite{lipforensics} inspect frame or mouth artifacts in isolation, leaving purely acoustic voice clones undetected. Multimodal detectors such as RealForensics~\cite{realforensics} and AVoiD-DF~\cite{avoiddf} learn joint audio-visual correspondence from unlabeled speech or cross-modal fusion. FakeAVCeleb~\cite{fakeavceleb} standardizes evaluation across four stream combinations: Real Video--Real Audio (RVRA), Real Video--Fake Audio (RVFA), Fake Video--Real Audio (FVRA), and Fake Video--Fake Audio (FVFA).
+
+\topic{Reference-Guided POI Verification}
+Person-of-interest detectors verify a suspect clip against enrolled recordings of a specific individual~\cite{worldleaders}. POI-Forensics~\cite{poiforensics} measures nearest-neighbor distances in separate audio and visual identity spaces across multi-clip galleries. Referee~\cite{referee} builds on the Synchformer~\cite{synchformer} backbone, introducing an identity bottleneck and unidirectional cross-attention from target queries to reference keys/values to jointly output manipulation probability $P(\text{Fake})$ and identity match probability $P(\text{SameID})$.
+
+\topic{Query Perturbations vs.\ Enrollment Poisoning}
+Adversarial studies on deepfake detectors predominantly perturb the \emph{query} clip at inference time~\cite{adv_deepfakes}. In biometric verification, by contrast, corrupting enrolled gallery templates compromises authentication without modifying test queries~\cite{biggio_poison}. Here we audit \emph{same-identity reference contamination} in reference-guided audio-visual detection, where queries are untouched and enrolled clips undergo lip-sync or vocoder resynthesis. Standard face~\cite{facenet,vggface2} and speaker~\cite{ecapa} encoders cannot screen such galleries because they are trained to discount mouth articulation and channel variation.
+
+\section{Threat Model and Experimental Protocol}
+\label{sec:threat}
+
+\subsection{Threat Model and Reference-Guided Scoring}
+We consider an enrollment pipeline in which $c \in \{1, \dots, 4\}$ clips inside a $K=5$ reference gallery $\mathcal{G} = \{R_1, \dots, R_5\}$ of the genuine speaker have been replaced by subtly edited versions of those same recordings prior to deployment, without altering incoming query clips $T$ or detector weights. Let $f(T, R) = (p_{\text{fake}}, p_{\text{id}})$ denote the frozen Referee checkpoint (\texttt{pretrained.pth}, commit \texttt{fed10f86}), returning fake probability $p_{\text{fake}} = P(\text{Fake} \mid T, R)$ and identity score $p_{\text{id}} = P(\text{SameID} \mid T, R)$. Because softmax probabilities saturate on high-confidence visual fakes, we track the real/fake logit margin:
+\begin{equation}
+    m_{\text{RF}}(T, R) = z_{\text{fake}}(T, R) - z_{\text{real}}(T, R),
+    \label{eq:margin}
+\end{equation}
+alongside binary decisions at Referee's fixed threshold $p_{\text{fake}} \ge 0.5$.
+
+\topic{Synchronized Deterministic Reference Cropping}
+Default Referee inference draws independent random 3-second start offsets for reference video (75 frames at 25~fps) and audio (48,000 samples at 16~kHz). To eliminate audio-visual desynchronization and cross-condition crop variance, we fix a deterministic start frame $t_0$ hashed from $(\text{speaker}, \text{rank})$ and lock the audio start sample to $\operatorname{round}(t_0 \cdot 16000 / 25)$, ensuring that clean, sham, and manipulated versions of every reference clip span the exact same 3.0\,s window.
+
+\subsection{Dataset, Held-Out Split Accounting, and Galleries}
+We audit $N = 100$ distinct speakers shared between FakeAVCeleb v1.2~\cite{fakeavceleb} and VoxCeleb2~\cite{voxceleb2}:
+\begin{itemize}
+    \item \textbf{Speaker-matched target set (200 unique clips):} Every target clip is verified against its speaker directory path (zero speaker mismatches, zero duplicate clips), comprising 100 genuine RVRA clips (one per speaker) and 100 fake clips balanced across RVFA (Real Video + RTVC~\cite{rtvc} voice clone, $N=33$), FVRA (FaceSwap/FSGAN~\cite{fsgan} + real audio, $N=33$), and FVFA (FaceSwap/FSGAN + Wav2Lip + cloned audio, $N=34$).
+    \item \textbf{Held-out split transparency:} Referee's checkpoint was trained on FakeAVCeleb using clip-level splits across all 500 identities (73.6\% of training clips involve Wav2Lip). Selecting strictly from Referee's held-out \texttt{test\_pairs.json} wherever available yields \textbf{88/100 held-out test fakes} (33/33 FVRA, 34/34 FVFA, 21/33 RVFA) and 30/100 held-out reals (FakeAVCeleb provides only one RVRA and one RVFA video per speaker). Table~\ref{tab:vuln} reports both the full 100-speaker cohort and the held-out test subset.
+    \item \textbf{Five-clip enrollment galleries (500 clips):} Each speaker's gallery $\mathcal{G}$ contains $K = 5$ clean VoxCeleb2 clips drawn from five distinct YouTube interview sessions. Cross-referencing Referee's split manifest (\texttt{all\_real\_with\_split.csv}) shows 193 clips in Referee's real training pool, 46 in validation, 84 in test, and 177 unlisted.
+\end{itemize}
+
+\subsection{Source-Matched Contamination and Sham Controls}
+To prevent foreign-identity leakage, every poisoned clip is synthesized directly from its corresponding clean clip $R_{\text{clean}}$ using that clip's own audio and video:
+\begin{enumerate}
+    \item \textbf{Visual Contamination ($R_{\text{w2l}}$) and Video Sham ($R_{\text{sham}}$):} $R_{\text{w2l}}$ applies pretrained Wav2Lip~\cite{wav2lip} driven by the clip's own genuine speech and encodes to $224\times224$ H.264 (\texttt{yuv420p}, 25~fps) with 16~kHz mono AAC. $R_{\text{sham}}$ runs $R_{\text{clean}}$ through the identical spatial scaling and H.264/AAC encoding pipeline without Wav2Lip (codec parity verified via \texttt{ffprobe}).
+    \item \textbf{Audio Contamination ($R_{\text{hifi}}$) and Audio Sham ($R_{\text{asham}}$):} Clean 16~kHz audio is resampled to 22.05~kHz, vocoded via \texttt{UNIVERSAL\_V1} HiFi-GAN~\cite{hifigan}, resampled back to 16~kHz (zero sample drift), and remuxed with stream-copied video (\texttt{-c:v copy}; mean ECAPA-TDNN cosine similarity 0.9507 across 500 clips). $R_{\text{asham}}$ executes the identical resampling and AAC muxing without HiFi-GAN (mean similarity 0.9989).
+\end{enumerate}
+
+\subsection{Statistical Testing Protocol}
+Speaker identity ($N=100$) serves as the independent unit across all paired comparisons. Continuous logit margins are tested with two-sided paired Wilcoxon signed-rank tests and 95\% bootstrap confidence intervals (10,000 resamples); binary decision flips are tested with two-sided exact paired McNemar tests.
+
+\section{Single-Reference Vulnerability Audit}
+\label{sec:vuln}
+
+\begin{figure*}[t!]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig2_vulnerability.pdf}
+    \caption{Single-reference contamination audit on frozen Referee ($N=100$ speaker-matched identities, 200 targets). \textbf{(a)}~At $\tau=0.5$, Wav2Lip raises overall Fake FNR ($10\% \rightarrow 12\%$) while lowering Real FPR ($10\% \rightarrow 5\%$), reflecting a downward calibration shift; matched video sham causes zero flips. \textbf{(b)}~Voice-cloned targets (RVFA, $N=33$) experience the largest FNR increase ($30.3\% \rightarrow 36.4\%$). \textbf{(c)}~Causal RF logit margin shifts with 95\% bootstrap CIs across all four target categories.}
+    \label{fig:vuln}
+\end{figure*}
+
+\begin{table*}[t!]
+\centering
+\caption{Single-Reference Contamination Audit With Matched Sham Controls ($N=100$ Speaker-Matched Identities, Synchronized 3\,s Crops)}
+\label{tab:vuln}
+\scriptsize
+\renewcommand{\arraystretch}{1.05}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llccccccc@{}}
+\toprule
+ & & \multicolumn{3}{c}{Binary Decisions ($p_{\text{fake}} \ge 0.5$)} & \multicolumn{4}{c}{Continuous Score \& Causal Logit Shift} \\
+\cmidrule(lr){3-5} \cmidrule(lr){6-9}
+Target Cohort ($N$) & Reference ($R_1$) & Error \% ($n$) & Flips (+Err/$-$Fix) & McNemar $p$ & Mean $P_{\text{fake}}$ & RF Margin & $\Delta$ Margin [95\% CI] & Wilcoxon $p$ \\
+\midrule
+ & Clean & 10.0\% (10) & --- & --- & 0.8969 & $+6.67$ & --- & --- \\
+ & Video Sham & 10.0\% (10) & $+0 / -0^\dagger$ & 1.000 & 0.8979 & $+6.68$ & $+0.011\;[+0.004, +0.018]^\dagger$ & $7.7\times10^{-4}$ \\
+\rowcolor{warnbg}\cellcolor{white}All Fakes (100) & \textbf{Wav2Lip} & \textbf{12.0\% (12)} & $\mathbf{+2 / -0}$ & 0.500 & \textbf{0.8626} & $\mathbf{+6.26}$ & $\mathbf{-0.420\;[-0.525, -0.322]}$ & $\mathbf{1.7\times10^{-15}}$ \\
+ & Audio Sham & 11.0\% (11) & $+1 / -0^\dagger$ & 1.000 & 0.8879 & $+6.58$ & $-0.087\;[-0.126, -0.054]^\dagger$ & $5.9\times10^{-14}$ \\
+ & HiFi-GAN & 11.0\% (11) & $+0 / -0$ & 1.000 & 0.8811 & $+6.51$ & $-0.072\;[-0.102, -0.046]$ & $1.3\times10^{-11}$ \\
+\midrule
+ & Video Sham & 30.3\% (10) & $+0 / -0^\dagger$ & 1.000 & 0.6955 & $+1.92$ & $+0.028\;[+0.011, +0.047]^\dagger$ & $1.0\times10^{-3}$ \\
+\rowcolor{warnbg}\cellcolor{white}RVFA Voice Clone (33) & \textbf{Wav2Lip} & \textbf{36.4\% (12)} & $\mathbf{+2 / -0}$ & 0.500 & \textbf{0.5945} & $\mathbf{+0.92}$ & $\mathbf{-1.007\;[-1.163, -0.845]}$ & $\mathbf{2.3\times10^{-10}}$ \\
+ & HiFi-GAN & 33.3\% (11) & $+0 / -0$ & 1.000 & 0.6528 & $+1.52$ & $-0.174\;[-0.244, -0.109]$ & $8.7\times10^{-7}$ \\
+\midrule
+FVRA Face Swap (33) & Sham $\rightarrow$ W2L & $0.0\% \rightarrow 0.0\%$ & $+0 / -0$ & 1.000 & $0.995 \rightarrow 0.989$ & $+8.08 \rightarrow +7.83$ & $-0.253\;[-0.351, -0.172]$ & $2.3\times10^{-10}$ \\
+FVFA Audio-Visual (34) & Sham $\rightarrow$ W2L & $0.0\% \rightarrow 0.0\%$ & $+0 / -0$ & 1.000 & $1.000 \rightarrow 1.000$ & $+9.93 \rightarrow +9.92$ & $-0.013\;[-0.025, -0.003]$ & 0.109 \\
+\midrule
+Held-Out Test Fakes (88) & Video Sham & 8.0\% (7) & $+0 / -0^\dagger$ & 1.000 & 0.9185 & $+7.24$ & $+0.006\;[+0.001, +0.012]^\dagger$ & 0.014 \\
+\rowcolor{warnbg}\cellcolor{white} & \textbf{Wav2Lip} & \textbf{9.1\% (8)} & $\mathbf{+1 / -0}$ & 1.000 & \textbf{0.8919} & $\mathbf{+6.90}$ & $\mathbf{-0.340\;[-0.438, -0.245]}$ & $\mathbf{3.4\times10^{-13}}$ \\
+Held-Out Test RVFA (21) & Sham $\rightarrow$ W2L & $33.3\% \rightarrow 38.1\%$ & $+1 / -0$ & 1.000 & $0.666 \rightarrow 0.564$ & $+1.54 \rightarrow +0.54$ & $-1.007\;[-1.184, -0.824]$ & $9.5\times10^{-7}$ \\
+\midrule
+ & Video Sham & 10.0\% (10) & $+0 / -0^\dagger$ & 1.000 & 0.0914 & $-5.10$ & $+0.014\;[+0.006, +0.023]^\dagger$ & $1.6\times10^{-4}$ \\
+\rowcolor{warnbg}\cellcolor{white}All Reals (100) & \textbf{Wav2Lip} & \textbf{5.0\% (5)} & $\mathbf{+0 / -5}$ & 0.063 & \textbf{0.0621} & $\mathbf{-5.68}$ & $\mathbf{-0.573\;[-0.677, -0.474]}$ & $\mathbf{3.9\times10^{-18}}$ \\
+ & HiFi-GAN & 7.0\% (7) & $+0 / -1$ & 1.000 & 0.0784 & $-5.36$ & $-0.113\;[-0.153, -0.081]$ & $1.2\times10^{-15}$ \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}\noindent\parbox{\textwidth}{\scriptsize $^\dagger$Measured relative to Clean reference; all remaining $\Delta$ and flip entries measure the causal Sham $\rightarrow$ Manipulated contrast. Global ROC-AUC across all 200 targets: Clean 0.9776, Video Sham 0.9776, Wav2Lip 0.9768, Audio Sham 0.9773, HiFi-GAN 0.9778.}
+\end{table*}
+
+We first evaluate all 200 targets against a single enrolled reference $R_1$ across all five conditions (Fig.~\ref{fig:vuln} and Table~\ref{tab:vuln}):
+\begin{enumerate}
+    \item \textbf{Matched video transcoding causes zero flips:} Compared against native clean $R_1$, Video Sham flips zero binary predictions on both fakes (10.0\%) and reals (10.0\%), with negligible margin drift ($+0.011$ fake, $+0.014$ real) and identical global ROC-AUC ($0.9776$).
+    \item \textbf{Wav2Lip induces a downward calibration shift across both classes:} Moving from Video Sham to Wav2Lip shifts RF logit margins downward by $-0.420$ across all fakes ($p = 1.7\times10^{-15}$) and $-0.573$ across all reals ($p = 3.9\times10^{-18}$), while global ROC-AUC moves by only $-0.0008$ ($0.9776 \rightarrow 0.9768$; EER stays 10.0\%). Contamination therefore preserves global ranking separation while biasing fixed-threshold ($0.5$) decisions toward ``real,'' increasing Fake FNR from 10.0\% to 12.0\% ($+2$ misses, McNemar $p = 0.50$) and lowering Real FPR from 10.0\% to 5.0\% ($-5$ false alarms, McNemar $p = 0.063$).
+    \item \textbf{Voice clones absorb the largest shift:} RVFA voice clones lie closest to the decision boundary ($+1.92$ sham margin) and drop by $-1.007$ logits ($p = 2.3\times10^{-10}$), raising RVFA FNR from 30.3\% to 36.4\% (33.3\% $\rightarrow$ 38.1\% with an identical $-1.007$ margin drop on the 21 strictly held-out test RVFA clips, $p = 9.5\times10^{-7}$). FVRA face swaps drop $-0.253$ logits without crossing zero ($+8.08 \rightarrow +7.83$), and FVFA stays saturated near $+9.92$.
+    \item \textbf{Audio-only HiFi-GAN adds no binary flips:} Audio resampling/AAC sham shifts fake margin by $-0.087$ ($+1$ flip, 10.0\% $\rightarrow$ 11.0\%). HiFi-GAN adds a small further shift ($\Delta\text{margin} = -0.072$, $p = 1.3\times10^{-11}$; $-0.174$ on RVFA) with zero additional fake flips (McNemar $p = 1.0$) and one fewer real false alarm.
+\end{enumerate}
+
+\section{Directed Target-Slot Self-Screening (TRACE)}
+\label{sec:trace}
+
+\begin{table}[t!]
+\centering
+\caption{Directed Input-Role Asymmetry, Video Sham Control, and Out-of-Domain Boundary Across 18,000 Synchronized Pairs}
+\label{tab:asym}
+\scriptsize
+\renewcommand{\arraystretch}{1.06}
+\setlength{\tabcolsep}{6.8pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\multicolumn{2}{c}{Input Slot Assignment} & \multicolumn{3}{c}{Frozen Referee Output} \\
+\cmidrule(lr){1-2} \cmidrule(lr){3-5}
+Target Slot ($R_i$) & Ref.\ Slot ($R_j$) & Mean $P_{\text{id}}$ & Med.\ $P_{\text{id}}$ & Mean $P_{\text{fake}}$ \\
+\midrule
+\subhdr{5}{Clean \& Re-Encoding Baseline Controls} \\
+Clean & Clean & 0.7762 & 0.9675 & 0.2394 \\
+Video Sham & Clean & 0.7882 & 0.9728 & 0.2286 \\
+\midrule
+\subhdr{5}{In-Domain Lip-Sync Asymmetry (Wav2Lip, 8,000 pairs)} \\
+Clean & Wav2Lip & 0.8697 & 0.9883 & 0.1669 \\
+\rowcolor{tracebg}\textbf{Wav2Lip} & \textbf{Clean} & \textbf{0.0387} & \textbf{0.0026} & \textbf{0.9713} \\
+\rowcolor{tracebg}\textbf{Wav2Lip} & \textbf{Wav2Lip} & \textbf{0.1001} & \textbf{0.0174} & \textbf{0.9434} \\
+\midrule
+\subhdr{5}{Out-of-Domain Vocoder Boundary (HiFi-GAN, 8,000 pairs)} \\
+HiFi-GAN & Clean & 0.5277 & 0.5842 & 0.4734 \\
+HiFi-GAN & HiFi-GAN & 0.5895 & 0.7479 & 0.4342 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Architectural Cause of Input-Role Asymmetry}
+In Referee's cross-attention stage~\cite{referee}, target tokens form the residual query stream whereas reference tokens enter only as keys and values, and only target tokens pass into the final classification transformer. During FakeAVCeleb training, Referee supervises its identity head via $\text{same\_identity} = 1 - \text{fake\_label}$ using clean references and manipulated targets (73.6\% Wav2Lip). Consequently, $P(\text{SameID} \mid T, R)$ behaves as a target-slot manipulation detector rather than a symmetric biometric comparator.
+
+Table~\ref{tab:asym} verifies this mechanism across 18,000 synchronized cross-rank pairs (8,000 Wav2Lip, 2,000 Video Sham, 8,000 HiFi-GAN):
+\begin{itemize}
+    \item \textbf{Pronounced Wav2Lip slot asymmetry:} A Wav2Lip clip placed in the \emph{reference} slot against a clean target yields median $P_{\text{id}} = 0.9883$ (exceeding clean-vs-clean at $0.9675$). Placing that same clip in the \emph{target} slot collapses median $P_{\text{id}}$ to $0.0026$ against clean peers and $0.0174$ even against other Wav2Lip peers.
+    \item \textbf{Video sham control passes:} Placing H.264/AAC re-encoded clean clips ($R_{\text{sham}}$) in the target slot yields median $P_{\text{id}} = 0.9728$ (mean $0.7882$), retaining \textbf{82.4\%} of clips at $\tau = 0.5$ versus \textbf{80.6\%} for native clean clips. Target-slot screening is thus insensitive to compression parity.
+    \item \textbf{Out-of-domain HiFi-GAN boundary:} Placing HiFi-GAN clips in the target slot yields median $P_{\text{id}} = 0.5842$ against clean peers and $0.7479$ against HiFi-GAN peers---both above $\tau = 0.5$---showing that target-slot self-auditing does not strongly flag unseen audio vocoding.
+\end{itemize}
+
+\subsection{Offline Enrollment Screening Rules and Complexity}
+Given an untrusted speaker gallery $\mathcal{G} = \{R_1, \dots, R_K\}$, TRACE evaluates each candidate $R_i$ in Referee's target slot against peer clips $R_j$ ($j \ne i$):
+\begin{equation}
+    s_{\text{trust}}(R_i) = \operatorname{median}_{j \ne i}\; P\!\left(\text{SameID} \mid \text{target}=R_i,\; \text{ref}=R_j\right).
+    \label{eq:trust}
+\end{equation}
+Because target-slot sensitivity drives detection, we also evaluate a \textbf{1-Peer} variant that pairs each $R_i$ with a single cyclic neighbor $R_{(i\bmod K)+1}$, reducing offline enrollment passes from $K(K-1)=20$ to $K=5$ ($\mathcal{O}(K)$). Using the untuned probability midpoint $\tau = 0.5$, we compare three retention rules:
+\begin{itemize}
+    \item \textbf{Adaptive ($\tau=0.5$):} Retains $\mathcal{G}^* = \{R_i \in \mathcal{G} : s_{\text{trust}}(R_i) \ge 0.5\}$, with top-1 fallback $\arg\max_i s_{\text{trust}}(R_i)$ if $\mathcal{G}^* = \emptyset$.
+    \item \textbf{Top-1:} Retains only $R_{\arg\max_i s_{\text{trust}}(R_i)}$ (threshold-free, requiring a single online forward pass per test query).
+    \item \textbf{Fixed Top-3:} Retains the three highest-scoring clips.
+\end{itemize}
+During online inference, query $T$ is scored by median pooling over the screened gallery $\mathcal{G}^*$:
+\begin{equation}
+    \hat{p}_{\text{fake}}(T) = \operatorname{median}_{R \in \mathcal{G}^*}\; P(\text{Fake} \mid T, R).
+    \label{eq:agg}
+\end{equation}
+Enrollment screening executes once offline after caching $K=5$ Synchformer feature tensors, adding zero screening overhead at query time.
+
+\section{Multi-Clip Gallery Evaluation}
+\label{sec:eval}
+
+\begin{figure*}[t!]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig3_screening.pdf}
+    \caption{Exhaustive reference screening across 3,000 contaminated galleries. \textbf{(a)}~Standalone Face and Speaker encoders remain near 0.50 AUC; Symmetrized Avg.\ dips to 0.834 at 40\% contamination; Directed TRACE and its $\mathcal{O}(K)$ 1-Peer variant sustain $\approx 0.97$ AUC on Wav2Lip, while HiFi-GAN (OOD) drops to 0.72 AUC. \textbf{(b)}~Median target-slot $P(\text{SameID})$ confirms Video Sham ($0.97$) matches Clean ($0.97$), whereas Wav2Lip drops to $0.003$ in the target slot vs.\ $0.99$ in the reference slot. \textbf{(c)}~Adaptive ($\tau=0.5$) poisoned exclusion vs.\ clean recall across 20\%--80\% contamination.}
+    \label{fig:screen}
+\end{figure*}
+
+\begin{table*}[t!]
+\centering
+\caption{Exhaustive Reference Screening Comparison Across 20\%--80\% Contamination (3,000 Galleries per Generator)}
+\label{tab:screen}
+\scriptsize
+\renewcommand{\arraystretch}{1.05}
+\setlength{\tabcolsep}{5.6pt}
+\begin{tabular}{@{}lc cccc cccc cccc@{}}
+\toprule
+ & & \multicolumn{4}{c}{Screening ROC-AUC ($\uparrow$)} & \multicolumn{4}{c}{Poisoned Excl.\ at $\tau{=}0.5$ (\%, $\uparrow$)} & \multicolumn{4}{c}{Clean Recall at $\tau{=}0.5$ (\%, $\uparrow$)} \\
+\cmidrule(lr){3-6} \cmidrule(lr){7-10} \cmidrule(lr){11-14}
+Screening Method & Passes & 20\% & 40\% & 60\% & 80\% & 20\% & 40\% & 60\% & 80\% & 20\% & 40\% & 60\% & 80\% \\
+\midrule
+\subhdr{14}{Biometric \& Symmetrized Pairwise Baselines (Wav2Lip Galleries)} \\
+Face (InceptionResnetV1~\cite{facenet,vggface2}) & $K$ & 0.5338 & 0.5245 & 0.5151 & 0.5057 & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ \\
+Speaker (ECAPA-TDNN~\cite{ecapa}) & $K$ & 0.5020 & 0.5018 & 0.5017 & 0.5016 & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ \\
+Multimodal ($0.5\text{ Face} + 0.5\text{ Spk}$) & $2K$ & 0.5211 & 0.5154 & 0.5096 & 0.5037 & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ & ---$^*$ \\
+Symmetrized Avg.\ $\frac{1}{2}(s_{ij}{+}s_{ji})$ & $K(K{-}1)$ & 0.8884 & 0.8336 & 0.8934 & 0.9464 & 75.8 & 85.4 & 97.6 & 97.4 & 87.8 & 80.6 & 63.4 & 91.2 \\
+\midrule
+\subhdr{14}{Directed Target-Slot Self-Screening Variants (TRACE, Wav2Lip Galleries)} \\
+\rowcolor{tracebg}\textbf{TRACE --- 1-Peer $\mathcal{O}(K)$ ($P_{\text{id}}$)} & $\mathbf{K}$ & \textbf{0.9679} & \textbf{0.9662} & \textbf{0.9666} & \textbf{0.9690} & \textbf{98.4} & \textbf{97.3} & \textbf{96.2} & \textbf{94.4} & \textbf{83.6} & \textbf{85.7} & \textbf{88.0} & \textbf{93.0} \\
+\rowcolor{tracebg}\textbf{TRACE --- Directed $P(\text{SameID})$} & $\mathbf{K(K{-}1)}$ & \textbf{0.9693} & \textbf{0.9743} & \textbf{0.9717} & \textbf{0.9680} & \textbf{98.6} & \textbf{97.8} & \textbf{96.7} & \textbf{94.6} & \textbf{83.3} & \textbf{87.3} & \textbf{90.2} & \textbf{93.6} \\
+TRACE --- Directed $1 - P(\text{Fake})$ & $K(K{-}1)$ & 0.9718 & 0.9740 & 0.9723 & 0.9695 & 99.0 & 98.8 & 97.8 & 95.5 & 79.8 & 83.2 & 86.5 & 92.8 \\
+\midrule
+\subhdr{14}{Out-of-Domain Vocoder Boundary (HiFi-GAN Galleries)} \\
+TRACE on HiFi-GAN (OOD Audio) & $K(K{-}1)$ & 0.7194 & 0.7203 & 0.7202 & 0.7185 & 47.6 & 44.9 & 42.3 & 40.3 & 82.2 & 83.9 & 85.3 & 86.6 \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}\noindent\parbox{\textwidth}{\scriptsize $^*$Uncalibrated cosine similarities are evaluated via threshold-free ROC-AUC rather than $\tau=0.5$. On uncontaminated (0\%) galleries, Adaptive TRACE retains 80.6\% of native clean clips (1-Peer: 81.4\%, Directed $1{-}P_{\text{fake}}$: 78.2\%, zero empty-set fallbacks).}
+\end{table*}
+
+\subsection{Exhaustive Combinatorial Protocol, Metrics, and Baselines}
+To eliminate slot-placement variance, we evaluate every contamination subset of size $c \in \{0, 1, 2, 3, 4\}$ across all 100 speakers ($K=5$): 100 galleries at 0\%, 500 at 20\% ($\binom{5}{1}$), 1,000 at 40\% ($\binom{5}{2}$), 1,000 at 60\% ($\binom{5}{3}$), and 500 at 80\% ($\binom{5}{4}$), totaling 3,100 galleries. Evaluation metrics are defined as follows:
+\begin{enumerate}
+    \item \textbf{Screening ROC-AUC:} Pools clip-level anomaly scores $-s_{\text{trust}}(R_i)$ with poisoned clips as the positive class.
+    \item \textbf{Adversarial Worst-Case FNR:} Selects each speaker's highest-error placement across the $\binom{5}{c}$ gallery configurations before averaging over the 100 speakers.
+    \item \textbf{Oracle Clean Upper Bound:} Computes the median over only the $5-c$ truly clean clips present in each gallery (hence Oracle Clean FNR shifts slightly from $10.0\%$ at 5 clips to $9.4\%$ at 1 clean clip).
+    \item \textbf{Speaker-Clustered Inference:} Paired tests average placement outcomes within each speaker first ($N=100$ independent speaker units).
+\end{enumerate}
+
+\topic{Baselines}
+We benchmark TRACE against Blind Mean, Blind Median, Random Top-3 (50 seeds), Face (InceptionResnetV1~\cite{facenet,vggface2}), Speaker (ECAPA-TDNN~\cite{ecapa}), Multimodal ($0.5\text{ Face}+0.5\text{ Spk}$), and a fair \textbf{Symmetrized Average} $\frac{1}{2}(s_{ij} + s_{ji})$ combining both directions symmetrically. (Evaluating only unordered pairs $i < j$ and copying $s(j,i)=s(i,j)$ introduces severe index bias, collapsing 20\% Top-3 clean-gallery purity from 95\% in Slot~1 to 2\% in Slot~5.)
+
+\subsection{Reference Screening Performance}
+Fig.~\ref{fig:screen} and Table~\ref{tab:screen} report screening results across all 3,000 contaminated galleries:
+\begin{itemize}
+    \item \textbf{Biometric encoders fail:} Standalone Face (0.506--0.534 AUC), Speaker (0.502 AUC), and Multimodal (0.504--0.521 AUC) perform near chance on Wav2Lip references.
+    \item \textbf{Directionality outperforms symmetrization:} Symmetrized Avg.\ dips to 0.8336 AUC at 40\% contamination because high reference-slot scores ($0.988$) average with low target-slot scores ($0.003$) near $0.5$, triggering 39.6\% empty-set fallbacks at 60\% and 68.2\% at 80\% (clean recall drops to 63.4\% at 60\%). Directed TRACE avoids this cancellation, sustaining 0.968--0.974 AUC, 94.6\%--98.6\% poisoned exclusion, 83.3\%--93.6\% clean recall, and 0.0\%--7.0\% fallback rates (0.0\% at 0\% contamination, with 80.6\% clean recall).
+    \item \textbf{1-Peer $\mathcal{O}(K)$ and $1{-}P(\text{Fake})$ match full TRACE:} Scoring against a single cyclic peer ($\mathcal{O}(K)$) achieves 0.966--0.969 AUC (94.4\%--98.4\% exclusion, 83.6\%--93.0\% clean recall), while $1 - P(\text{Fake})$ achieves 0.970--0.974 AUC (95.5\%--99.0\% exclusion, 79.8\%--92.8\% clean recall), confirming that target-slot artifact sensitivity---rather than multi-peer consensus---drives screening.
+    \item \textbf{HiFi-GAN out-of-domain drop:} Across 3,000 HiFi-GAN galleries, TRACE drops to 0.718--0.720 AUC and 40.3\%--47.6\% exclusion at $\tau=0.5$ (82.2\%--86.6\% clean recall).
+\end{itemize}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig4_defense.pdf}
+    \caption{Exhaustive target-level defense across 0\%--80\% Wav2Lip contamination ($N=100$ speaker-matched identities, 3,100 galleries). \textbf{(a)}~Fake target FNR. \textbf{(b)}~Real target FPR, illustrating that Blind Median's drop to 5.0\% FPR reflects downward operating-point drift whereas Adaptive TRACE restores Oracle Clean's calibrated operating point (8.2\%--9.4\% FPR). \textbf{(c)}~Mean RF logit margin preservation.}
+    \label{fig:defense}
+\end{figure*}
+
+\begin{table*}[t!]
+\centering
+\caption{Exhaustive Target-Level Defense Performance Across 0\%--80\% Wav2Lip Contamination ($N=100$ Speakers, 3,100 Galleries)}
+\label{tab:defense}
+\scriptsize
+\renewcommand{\arraystretch}{1.04}
+\setlength{\tabcolsep}{7.1pt}
+\begin{tabular}{@{}l ccccc ccccc ccccc@{}}
+\toprule
+\multicolumn{16}{@{}l@{}}{\textbf{(a) Fixed-Threshold Classification Error Rates Across Gallery Contamination Levels ($p_{\text{fake}} \ge 0.5$)}} \\
+\midrule
+ & \multicolumn{5}{c}{Overall Fake FNR (\%, $\downarrow$)} & \multicolumn{5}{c}{Voice-Clone (RVFA) FNR (\%, $\downarrow$)} & \multicolumn{5}{c}{Real Target FPR (\%, $\downarrow$)} \\
+\cmidrule(lr){2-6} \cmidrule(lr){7-11} \cmidrule(lr){12-16}
+Defense System & 0\% & 20\% & 40\% & 60\% & 80\% & 0\% & 20\% & 40\% & 60\% & 80\% & 0\% & 20\% & 40\% & 60\% & 80\% \\
+\midrule
+Blind Mean & 10.0 & 10.8 & 11.9 & 12.0 & 12.6 & 30.3 & 32.7 & 36.1 & 36.4 & 38.2 & 7.0 & 7.0 & 7.0 & 6.2 & 5.0 \\
+Blind Median & 10.0 & 10.0 & 10.0 & 12.4 & 13.0 & 30.3 & 30.3 & 30.3 & 37.6 & 39.4 & 9.0 & 7.8 & 6.6 & 5.6 & 5.0 \\
+Random Top-3 & 9.6 & 9.7 & 10.7 & 11.9 & 12.8 & 29.0 & 29.5 & 32.3 & 35.9 & 38.8 & 8.7 & 7.8 & 6.8 & 5.9 & 5.2 \\
+Face Top-3~\cite{facenet,vggface2} & 10.0 & 10.0 & 10.8 & 11.9 & 12.6 & 30.3 & 30.3 & 32.7 & 36.1 & 38.2 & 9.0 & 7.8 & 6.8 & 5.7 & 5.0 \\
+Symmetrized Adaptive & 10.0 & 10.0 & 9.1 & 9.3 & 10.0 & 30.3 & 30.3 & 27.6 & 28.2 & 30.3 & 9.0 & 9.0 & 9.3 & 9.4 & 8.4 \\
+\midrule
+TRACE (Top-3) & 9.0 & 9.4 & 9.7 & 9.9 & 12.2 & 27.3 & 28.5 & 29.4 & 30.0 & 37.0 & 10.0 & 9.6 & 8.7 & 7.3 & 5.8 \\
+\rowcolor{tracebg}\textbf{TRACE (Top-1)} & \textbf{8.0} & \textbf{8.2} & \textbf{8.5} & \textbf{8.9} & \textbf{9.4} & \textbf{24.2} & \textbf{24.8} & \textbf{25.8} & \textbf{27.0} & \textbf{28.5} & 11.0 & 10.8 & 10.3 & 9.6 & 8.4 \\
+\rowcolor{tracebg}\textbf{TRACE (Adaptive, $\tau{=}0.5$)} & \textbf{9.0} & \textbf{9.4} & \textbf{9.7} & \textbf{9.8} & \textbf{10.2} & \textbf{27.3} & \textbf{28.5} & \textbf{29.4} & \textbf{29.7} & \textbf{30.9} & \textbf{9.0} & \textbf{9.4} & \textbf{8.9} & \textbf{8.3} & \textbf{8.2} \\
+TRACE (1-Peer Adaptive) & 9.0 & 9.4 & 9.7 & 9.6 & 10.2 & 27.3 & 28.5 & 29.4 & 29.1 & 30.9 & 9.0 & 9.4 & 8.8 & 8.3 & 8.2 \\
+\midrule
+Oracle Clean (Upper Bound) & 10.0 & 10.0 & 9.7 & 9.8 & 9.4 & 30.3 & 30.3 & 29.4 & 29.7 & 28.5 & 9.0 & 7.8 & 8.7 & 7.8 & 8.4 \\
+\bottomrule
+\end{tabular}
+
+\vspace{3pt}
+\setlength{\tabcolsep}{16.6pt}
+\begin{tabular}{@{}l cccc ccccc@{}}
+\toprule
+\multicolumn{10}{@{}l@{}}{\textbf{(b) Adversarial Worst-Case Placement FNR and Continuous Real/Fake Logit Margin}} \\
+\midrule
+ & \multicolumn{4}{c}{Worst-Case Fake FNR (\%, $\downarrow$)} & \multicolumn{5}{c}{Mean Real/Fake Logit Margin ($\uparrow$)} \\
+\cmidrule(lr){2-5} \cmidrule(lr){6-10}
+Defense System & 20\% & 40\% & 60\% & 80\% & 0\% & 20\% & 40\% & 60\% & 80\% \\
+\midrule
+Blind Mean & 11.0 & 12.0 & 12.0 & 13.0 & 6.66 & 6.57 & 6.49 & 6.40 & 6.32 \\
+Blind Median & 10.0 & 10.0 & 13.0 & 13.0 & 6.68 & 6.64 & 6.56 & 6.34 & 6.28 \\
+Random Top-3 & 10.0 & 11.3 & 12.3 & 13.0 & 6.68 & 6.63 & 6.51 & 6.39 & 6.28 \\
+Face Top-3~\cite{facenet,vggface2} & 10.0 & 13.0 & 13.0 & 13.0 & 6.70 & 6.66 & 6.55 & 6.40 & 6.29 \\
+Symmetrized Adaptive & 10.0 & 10.0 & 12.0 & 11.0 & 6.70 & 6.70 & 6.70 & 6.72 & 6.67 \\
+\midrule
+TRACE (Top-3) & 10.0 & 10.0 & 10.0 & 13.0 & 6.74 & 6.72 & 6.68 & 6.60 & 6.37 \\
+\rowcolor{tracebg}\textbf{TRACE (Top-1)} & \textbf{9.0} & \textbf{10.0} & \textbf{10.0} & \textbf{10.0} & \textbf{6.81} & \textbf{6.79} & \textbf{6.77} & \textbf{6.74} & \textbf{6.68} \\
+\rowcolor{tracebg}\textbf{TRACE (Adaptive, $\tau{=}0.5$)} & \textbf{10.0} & \textbf{10.0} & \textbf{10.0} & \textbf{11.0} & \textbf{6.72} & \textbf{6.71} & \textbf{6.70} & \textbf{6.69} & \textbf{6.66} \\
+TRACE (1-Peer Adaptive) & 10.0 & 10.0 & 10.0 & 11.0 & 6.72 & 6.72 & 6.71 & 6.69 & 6.66 \\
+\midrule
+Oracle Clean (Upper Bound) & 10.0 & 10.0 & 10.0 & 10.0 & 6.68 & 6.68 & 6.68 & 6.66 & 6.66 \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}\noindent\parbox{\textwidth}{\scriptsize Global ROC-AUC across 0\%--80\% remains tightly clustered at $0.976$--$0.978$ for all systems, confirming that gallery screening restores the detector's calibrated operating point.}
+\end{table*}
+
+\subsection{End-to-End Target Defense Across 0\%--80\% Contamination}
+Fig.~\ref{fig:defense} and Table~\ref{tab:defense} summarize target-level defense across all 3,100 galleries:
+\begin{itemize}
+    \item \textbf{Majority contamination (60\%--80\%):} Blind Median degrades to 12.4\%--13.0\% Fake FNR (37.6\%--39.4\% RVFA FNR) while Real FPR drops to 5.6\%--5.0\% under downward margin drift ($6.68 \rightarrow 6.28$). Adaptive TRACE ($\tau=0.5$) restores Fake FNR to \textbf{9.8\%--10.2\%} (RVFA 29.7\%--30.9\%; paired FNR reduction at 80\%: $-2.8$ pp, 95\% CI $[-6.0, -0.4]$, $p = 0.041$; margin gain $+0.380$, $[+0.294, +0.475]$, $p = 3.9\times10^{-15}$) and restores Real FPR to \textbf{8.3\%--8.2\%}, matching Oracle Clean ($9.8\%$--$9.4\%$ FNR, $7.8\%$--$8.4\%$ FPR; margin difference vs.\ Oracle at 80\%: $+0.004$, $p = 0.280$). On the strictly held-out fake test split ($N=88$), Blind Median degrades from 8.0\% to 10.2\% FNR, whereas Adaptive TRACE holds 8.2\% and Top-1 holds 7.3\%.
+    \item \textbf{1-Peer Adaptive matches 20-pass Adaptive:} At one-fourth the offline enrollment cost, 1-Peer Adaptive yields nearly identical operating points across 0\%--80\% contamination (9.0\%--10.2\% FNR, 8.2\%--9.4\% FPR).
+    \item \textbf{Top-1 vs.\ Adaptive operating-point trade-off:} \textbf{TRACE (Top-1)} achieves the lowest Fake FNR at every contamination rate (\textbf{8.0\%--9.4\%}; paired FNR reduction vs.\ Blind Median at 80\%: $-3.6$ pp, $[-7.4, -0.6]$, $p = 0.039$) with zero threshold hyperparameter and one online forward pass per query. Its trade-off is higher Real FPR at 0\%--40\% contamination (11.0\%--10.3\% vs.\ 9.0\%--8.9\% for Adaptive) because selecting only the maximum-trust clip biases margins slightly upward. Adaptive ($\tau=0.5$) is preferable when preserving Oracle Clean's FPR or raising a gallery-rejection alert when $\mathcal{G}^* = \emptyset$.
+\end{itemize}
+
+\section{Discussion and Limitations}
+\label{sec:disc}
+
+\topic{Why Voice Clones Cross the Decision Boundary First}
+Clean-reference logit margins separate the three manipulation categories by wide margins: RVFA voice clones average $+1.90$ logits, compared with $+8.08$ for FVRA face swaps and $+9.93$ for FVFA audio-visual fakes. Consequently, a roughly $-1.0$ logit downward shift under a Wav2Lip-contaminated reference pushes marginal voice-clone queries across $p_{\text{fake}} = 0.5$ while leaving visual face swaps well above threshold.
+
+\topic{Limitations and Scope Boundaries}
+Four scope boundaries qualify our conclusions:
+\begin{enumerate}
+    \item \textbf{Single frozen detector and in-domain lip-syncing:} All experiments audit Referee~\cite{referee}, whose FakeAVCeleb training set includes Wav2Lip clips across the same 500 speakers (evaluated here on 88 held-out test-split fakes and 30 held-out reals). As our HiFi-GAN evaluation ($0.72$ AUC) confirms, target-slot self-screening degrades when the poisoning generator lies outside Referee's target-slot detection repertoire; auditing unseen talking-head generators (e.g., diffusion lip-sync) and decoupled POI architectures~\cite{poiforensics} remains essential future work.
+    \item \textbf{Clean-gallery false rejections:} At 0\% contamination, $\tau=0.5$ prunes 19.4\% of native clean clips (80.6\% recall), reflecting naturally noisy in-the-wild VoxCeleb2 recordings.
+    \item \textbf{Fully poisoned galleries (100\%):} Under 100\% contamination, an unconditional top-1 fallback silently retains a poisoned reference; deployments should surface $\mathcal{G}^* = \emptyset$ for manual re-enrollment.
+    \item \textbf{Non-adaptive adversary:} We evaluate source-matched synthesis rather than white-box perturbations~\cite{adv_deepfakes} optimized jointly against target-slot screening and query inference.
+\end{enumerate}
+
+\section{Conclusion}
+\label{sec:conc}
+\balance
+Reference-guided deepfake detection with frozen Referee is measurably sensitive to same-identity reference contamination. Across 100 speaker-matched identities with matched sham controls and synchronized crops, Wav2Lip reference poisoning induces a consistent downward logit calibration shift ($-0.42$ fake, $-0.57$ real; $-1.01$ on voice clones), increasing fixed-threshold voice-clone misses ($30.3\% \rightarrow 36.4\%$) while leaving global ROC-AUC nearly unchanged ($0.978 \rightarrow 0.977$). Exploiting Referee's architectural and supervision asymmetry via directed target-slot self-screening (TRACE) separates Wav2Lip references at $0.968$--$0.974$ AUC (or $0.966$--$0.969$ with a single cyclic peer in $\mathcal{O}(K)$ passes), retains re-encoded clean video shams at 82.4\%, and restores clean FNR/FPR operating points up to 80\% contamination---while dropping to $0.72$ AUC on out-of-domain HiFi-GAN galleries.
+
+\begin{thebibliography}{19}
+
+\bibitem{referee}
+H.~Boo, E.~Lee, and J.~Lee, ``Referee: Reference-aware audiovisual deepfake detection,'' in \emph{Proc. INTERSPEECH}, 2026 (arXiv:2510.27475).
+
+\bibitem{fakeavceleb}
+H.~Khalid, S.~Tariq, M.~Kim, and S.~S. Woo, ``FakeAVCeleb: A novel audio-video multimodal deepfake dataset,'' in \emph{Proc. NeurIPS Datasets Benchmarks Track}, 2021.
+
+\bibitem{faceforensics}
+A.~R{\"o}ssler \emph{et~al.}, ``FaceForensics++: Learning to detect manipulated facial images,'' in \emph{Proc. IEEE/CVF ICCV}, 2019, pp.~1--11.
+
+\bibitem{lipforensics}
+A.~Haliassos, K.~Vougioukas, S.~Petridis, and M.~Pantic, ``Lips don't lie: A generalisable and robust approach to face forgery detection,'' in \emph{Proc. IEEE/CVF CVPR}, 2021, pp.~5039--5049.
+
+\bibitem{realforensics}
+A.~Haliassos, R.~Mira, S.~Petridis, and M.~Pantic, ``Leveraging real talking faces via self-supervision for robust forgery detection,'' in \emph{Proc. IEEE/CVF CVPR}, 2022, pp.~14950--14962.
+
+\bibitem{avoiddf}
+W.-Y. Yang \emph{et~al.}, ``AVoiD-DF: Audio-visual joint learning for detecting deepfake,'' \emph{IEEE Trans. Inf. Forensics Security}, vol.~18, pp.~2015--2029, 2023.
+
+\bibitem{worldleaders}
+S.~Agarwal \emph{et~al.}, ``Protecting world leaders against deep fakes,'' in \emph{Proc. IEEE/CVF CVPR Workshops}, 2019, pp.~38--45.
+
+\bibitem{poiforensics}
+D.~Cozzolino, A.~Pianese, M.~Nie{\ss}ner, and L.~Verdoliva, ``Audio-visual person-of-interest deepfake detection,'' in \emph{Proc. IEEE/CVF CVPR Workshops}, 2023, pp.~943--952.
+
+\bibitem{synchformer}
+V.~Iashin, W.~Xie, E.~Rahtu, and A.~Zisserman, ``Synchformer: Efficient synchronization from sparse cues,'' in \emph{Proc. IEEE ICASSP}, 2024, pp.~5325--5329.
+
+\bibitem{voxceleb2}
+J.~S. Chung, A.~Nagrani, and A.~Zisserman, ``VoxCeleb2: Deep speaker recognition,'' in \emph{Proc. INTERSPEECH}, 2018, pp.~1086--1090.
+
+\bibitem{wav2lip}
+K.~R. Prajwal, R.~Mukhopadhyay, V.~P. Namboodiri, and C.~V. Jawahar, ``A lip sync expert is all you need for speech to lip generation in the wild,'' in \emph{Proc. ACM MM}, 2020, pp.~484--492.
+
+\bibitem{hifigan}
+J.~Kong, J.~Kim, and J.~Bae, ``HiFi-GAN: Generative adversarial networks for efficient and high fidelity speech synthesis,'' in \emph{Proc. NeurIPS}, 2020, pp.~17022--17033.
+
+\bibitem{facenet}
+F.~Schroff, D.~Kalenichenko, and J.~Philbin, ``FaceNet: A unified embedding for face recognition and clustering,'' in \emph{Proc. IEEE CVPR}, 2015, pp.~815--823.
+
+\bibitem{vggface2}
+Q.~Cao, L.~Shen, W.~Xie, O.~M. Parkhi, and A.~Zisserman, ``VGGFace2: A dataset for recognising faces across pose and age,'' in \emph{Proc. IEEE FG}, 2018, pp.~67--74.
+
+\bibitem{ecapa}
+B.~Desplanques, J.~Thienpondt, and K.~Demuynck, ``ECAPA-TDNN: Emphasized channel attention, propagation and aggregation in TDNN based speaker verification,'' in \emph{Proc. INTERSPEECH}, 2020, pp.~3830--3834.
+
+\bibitem{adv_deepfakes}
+S.~Hussain, P.~Neekhara, M.~Jere, F.~Koushanfar, and J.~McAuley, ``Adversarial deepfakes: Evaluating vulnerability of deepfake detectors to adversarial examples,'' in \emph{Proc. IEEE/CVF WACV}, 2021, pp.~3348--3357.
+
+\bibitem{biggio_poison}
+B.~Biggio, Z.~Akhtar, G.~Fumera, G.~G. Marcialis, and F.~Roli, ``Poisoning adaptive biometric systems,'' in \emph{Proc. Joint IAPR SPR/SSPR}, vol.~7626, 2012, pp.~417--425.
+
+\bibitem{rtvc}
+Y.~Jia \emph{et~al.}, ``Transfer learning from speaker verification to multispeaker text-to-speech synthesis,'' in \emph{Proc. NeurIPS}, 2018, pp.~4480--4490.
+
+\bibitem{fsgan}
+Y.~Nirkin, Y.~Keller, and T.~Hassner, ``FSGAN: Subject agnostic face swapping and reenactment,'' in \emph{Proc. IEEE/CVF ICCV}, 2019, pp.~7183--7192.
+
+\end{thebibliography}
+
+\end{document}

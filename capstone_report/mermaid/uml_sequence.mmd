@@ -1,0 +1,34 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FFFFFF', 'primaryTextColor': '#111111', 'primaryBorderColor': '#222222', 'lineColor': '#333333', 'secondaryColor': '#F3F4F6', 'tertiaryColor': '#FFFFFF', 'clusterBkg': '#F9FAFB', 'clusterBorder': '#666666', 'actorBkg': '#F3F4F6', 'actorTextColor': '#111111', 'actorBorder': '#222222', 'signalColor': '#222222', 'signalTextColor': '#111111', 'labelBoxBkgColor': '#F3F4F6', 'labelTextColor': '#111111', 'loopTextColor': '#111111', 'noteBkgColor': '#F3F4F6', 'noteBorderColor': '#444444', 'noteTextColor': '#111111', 'fontFamily': 'Times New Roman, Georgia, serif', 'fontSize': '13px'}}}%%
+sequenceDiagram
+    autonumber
+    actor Op as Operator
+    participant Crop as SyncCropLoader
+    participant Ref as Frozen Referee
+    participant Tr as TRACE Filter
+    participant DB as Trusted Store (G*)
+
+    rect rgb(249, 250, 251)
+        Note over Op,DB: Phase A - Offline Speaker Enrollment Screening
+        Op->>Crop: Submit K=5 candidate clips R1..R5 for speaker s
+        Crop->>Crop: Hash (s, rank) and slice aligned 75f / 48k window
+        Crop-->>Tr: Return cached Synchformer tokens E1..EK
+        loop Each clip i = 1..K (all K-1 peers or 1 cyclic peer)
+            Tr->>Ref: Score f(target = Ei, ref = Ej)
+            Ref-->>Tr: Return s_ij = P(SameID | Ei, Ej)
+        end
+        Tr->>Tr: Compute s_trust(Ri) = median(s_ij)
+        alt At least one clip has s_trust >= 0.50 (or Top-1)
+            Tr->>DB: Save trusted tokens G*
+        else All K clips score below 0.50
+            Tr-->>Op: Raise EMPTY_TRUSTED_GALLERY alert
+        end
+    end
+
+    rect rgb(243, 244, 246)
+        Note over Op,DB: Phase B - Online Query Verification
+        Op->>Crop: Submit suspect query clip T
+        Crop-->>Ref: Query tokens E_T
+        DB-->>Ref: Read cached clean tokens in G*
+        Ref-->>Tr: Return P(Fake | E_T, E_r) and margin m_RF
+        Tr-->>Op: Return median P(Fake) verdict
+    end

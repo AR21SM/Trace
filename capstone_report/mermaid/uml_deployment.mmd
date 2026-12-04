@@ -1,0 +1,20 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FFFFFF', 'primaryTextColor': '#111111', 'primaryBorderColor': '#222222', 'lineColor': '#333333', 'secondaryColor': '#F3F4F6', 'tertiaryColor': '#FFFFFF', 'clusterBkg': '#F9FAFB', 'clusterBorder': '#666666', 'actorBkg': '#F3F4F6', 'actorTextColor': '#111111', 'actorBorder': '#222222', 'signalColor': '#222222', 'signalTextColor': '#111111', 'labelBoxBkgColor': '#F3F4F6', 'labelTextColor': '#111111', 'loopTextColor': '#111111', 'noteBkgColor': '#F3F4F6', 'noteBorderColor': '#444444', 'noteTextColor': '#111111', 'fontFamily': 'Times New Roman, Georgia, serif', 'fontSize': '13px'}}}%%
+flowchart TB
+    subgraph LOC["<b>Local Workstation (Windows 11, Python 3.10)</b>"]
+        direction LR
+        EXT["extract_verified_targets.py<br/>200 Verified MP4s"]
+        RES[("Local Results Store<br/>5 CSVs + Summary JSON")]
+        ANA["build_v2_verified_results.py<br/>Stats and Plots"]
+        EXT --> RES --> ANA
+    end
+
+    subgraph CLD["<b>Modal Cloud Environment (Debian Containers)</b>"]
+        direction LR
+        GPU["GPU Synthesis Workers<br/>Wav2Lip + HiFi-GAN + FFmpeg"]
+        VOL[("Modal Volume: referee-research<br/>pretrained.pth + 2,500 Ref Clips")]
+        CPU["50 Parallel 8-vCPU Workers<br/>modal_verified_eval.py"]
+        GPU --> VOL --> CPU
+    end
+
+    EXT -->|"HTTPS Upload"| VOL
+    CPU -->|"Download CSV Shards"| RES

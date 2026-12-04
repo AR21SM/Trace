@@ -1,0 +1,19 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FFFFFF', 'primaryTextColor': '#111111', 'primaryBorderColor': '#222222', 'lineColor': '#333333', 'secondaryColor': '#F3F4F6', 'tertiaryColor': '#FFFFFF', 'clusterBkg': '#F9FAFB', 'clusterBorder': '#666666', 'actorBkg': '#F3F4F6', 'actorTextColor': '#111111', 'actorBorder': '#222222', 'signalColor': '#222222', 'signalTextColor': '#111111', 'labelBoxBkgColor': '#F3F4F6', 'labelTextColor': '#111111', 'loopTextColor': '#111111', 'noteBkgColor': '#F3F4F6', 'noteBorderColor': '#444444', 'noteTextColor': '#111111', 'fontFamily': 'Times New Roman, Georgia, serif', 'fontSize': '13px'}}}%%
+flowchart TB
+    subgraph R1["<b>Data Preparation and Feature Locking</b>"]
+        direction LR
+        P1["Stage 1: Verified Extraction<br/>200 FakeAVCeleb Queries<br/>500 VoxCeleb2 References"]
+        P2["Stage 2: Synthesis and Shams<br/>Wav2Lip + Video Sham<br/>HiFi-GAN + Audio Sham"]
+        P3["Stage 3: Locked 3.0s Crop<br/>SHA-256 Start Frame t0<br/>Synchformer Token Cache"]
+        P1 --> P2 --> P3
+    end
+
+    subgraph R2["<b>Cloud Execution and Statistical Analysis</b>"]
+        direction LR
+        P4["Stage 4: Modal 50-Worker Run<br/>1k Single + 2k Gallery<br/>18k Directed Pairs"]
+        P5["Stage 5: 3,100 Galleries<br/>Subsets c in 0..4<br/>TRACE vs. Baselines"]
+        P6["Stage 6: Paired Tests<br/>Wilcoxon + Bootstrap CI<br/>Exact McNemar Flips"]
+        P4 --> P5 --> P6
+    end
+
+    P3 --> P4

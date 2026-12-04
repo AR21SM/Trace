@@ -1,0 +1,30 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FFFFFF', 'primaryTextColor': '#111111', 'primaryBorderColor': '#222222', 'lineColor': '#333333', 'secondaryColor': '#F3F4F6', 'tertiaryColor': '#FFFFFF', 'clusterBkg': '#F9FAFB', 'clusterBorder': '#666666', 'actorBkg': '#F3F4F6', 'actorTextColor': '#111111', 'actorBorder': '#222222', 'signalColor': '#222222', 'signalTextColor': '#111111', 'labelBoxBkgColor': '#F3F4F6', 'labelTextColor': '#111111', 'loopTextColor': '#111111', 'noteBkgColor': '#F3F4F6', 'noteBorderColor': '#444444', 'noteTextColor': '#111111', 'fontFamily': 'Times New Roman, Georgia, serif', 'fontSize': '13px'}}}%%
+flowchart TB
+    subgraph ENROLL["<b>Phase A: Offline Enrollment Self-Screening (Run Once per Speaker)</b>"]
+        direction LR
+        GAL[("Untrusted Gallery G<br/>R1..R5 Clips")]
+        CROP["Locked 3.0s AV Crop<br/>75 frames / 48,000 samples"]
+        SYNC["Synchformer Encoder<br/>Cached Clip Tokens"]
+        AUD["Frozen Referee Target-Slot Pass<br/>s_ij = P(SameID | target=Ri, ref=Rj)"]
+        FILT{"Row Median<br/>s_trust >= 0.5?"}
+        GAL --> CROP --> SYNC --> AUD --> FILT
+    end
+
+    subgraph STORE["<b>Enrollment Storage</b>"]
+        direction LR
+        TRUST[("Trusted Gallery G*<br/>Kept Clean Tokens")]
+        DROP["Quarantine Log<br/>Pruned Clips + Empty Alert"]
+    end
+
+    subgraph ONLINE["<b>Phase B: Online Query Verification (No Screening Overhead)</b>"]
+        direction LR
+        QRY[/"Suspect Query Video T"/]
+        QENC["Encode Query T<br/>Synchformer Tokens"]
+        VER["Frozen Referee Score<br/>P(Fake | T, R) for R in G*"]
+        AGG["Median Aggregation<br/>Final Fake / Real Decision"]
+        QRY --> QENC --> VER --> AGG
+    end
+
+    FILT -- "Keep" --> TRUST
+    FILT -- "Drop" --> DROP
+    TRUST -->|"Cached Keys/Values"| VER

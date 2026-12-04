@@ -1,0 +1,11 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FFFFFF', 'primaryTextColor': '#111111', 'primaryBorderColor': '#222222', 'lineColor': '#333333', 'secondaryColor': '#F3F4F6', 'tertiaryColor': '#FFFFFF', 'clusterBkg': '#F9FAFB', 'clusterBorder': '#666666', 'actorBkg': '#F3F4F6', 'actorTextColor': '#111111', 'actorBorder': '#222222', 'signalColor': '#222222', 'signalTextColor': '#111111', 'labelBoxBkgColor': '#F3F4F6', 'labelTextColor': '#111111', 'loopTextColor': '#111111', 'noteBkgColor': '#F3F4F6', 'noteBorderColor': '#444444', 'noteTextColor': '#111111', 'fontFamily': 'Times New Roman, Georgia, serif', 'fontSize': '13px'}}}%%
+flowchart LR
+    START(( )) --> RAW["Raw Clip<br/>Uploaded"]
+    RAW --> PATH["Path Verified<br/>Speaker Match"]
+    PATH --> CODEC["Stream Checked<br/>25fps / 16kHz"]
+    CODEC --> CROP["Sync Cropped<br/>Locked 3.0s"]
+    CROP --> CACHE["Tokens Cached<br/>Synchformer"]
+    CACHE --> AUD{"Target-Slot<br/>Audit"}
+    AUD -- "s_trust >= 0.5" --> KEEP["Trusted Active<br/>Stored in G*"]
+    AUD -- "s_trust < 0.5" --> DROP["Quarantined<br/>Pruned"]
+    DROP -- "If G* empty" --> ALERT["Manual<br/>Re-Enroll Alert"]

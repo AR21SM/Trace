@@ -1,0 +1,52 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#FFFFFF', 'primaryTextColor': '#111111', 'primaryBorderColor': '#222222', 'lineColor': '#333333', 'secondaryColor': '#F3F4F6', 'tertiaryColor': '#FFFFFF', 'clusterBkg': '#F9FAFB', 'clusterBorder': '#666666', 'actorBkg': '#F3F4F6', 'actorTextColor': '#111111', 'actorBorder': '#222222', 'signalColor': '#222222', 'signalTextColor': '#111111', 'labelBoxBkgColor': '#F3F4F6', 'labelTextColor': '#111111', 'loopTextColor': '#111111', 'noteBkgColor': '#F3F4F6', 'noteBorderColor': '#444444', 'noteTextColor': '#111111', 'fontFamily': 'Times New Roman, Georgia, serif', 'fontSize': '13px'}}}%%
+classDiagram
+    direction TB
+
+    class TargetArchiveExtractor {
+        +Path archive_zip
+        +Path test_pairs_json
+        +verify_speaker_folder(path, spk) bool
+        +select_heldout_clip(candidates) Record
+        +save_manifest(out_csv) DataFrame
+    }
+
+    class ContaminationSynthesizer {
+        +str video_codec
+        +int audio_sr
+        +make_wav2lip_and_vsham(mp4) Tuple
+        +make_hifigan_and_asham(mp4) Tuple
+        +check_ffprobe_parity(a, b) bool
+    }
+
+    class SynchronizedCropLoader {
+        +int num_frames = 75
+        +int num_samples = 48000
+        +sha256_seed(spk, rank) int
+        +load_locked_window(paths) TensorDict
+    }
+
+    class FrozenRefereeAuditor {
+        +str commit = "fed10f86"
+        +encode_once(video, audio) Tokens
+        +score_pair(target_tok, ref_tok) Score
+    }
+
+    class TraceGalleryScreener {
+        +float tau = 0.50
+        +str mode = "full | 1peer"
+        +compute_trust(tokens) ndarray
+        +filter_gallery(rule) GallerySubset
+    }
+
+    class CombinatorialStatsEngine {
+        +int galleries = 3100
+        +run_all_subsets(c_levels) Dict
+        +wilcoxon_bootstrap(margins) Result
+        +exact_mcnemar(flips) float
+    }
+
+    TargetArchiveExtractor --> SynchronizedCropLoader : verified queries
+    ContaminationSynthesizer --> SynchronizedCropLoader : 5-condition refs
+    SynchronizedCropLoader --> FrozenRefereeAuditor : aligned 3s tensors
+    FrozenRefereeAuditor --> TraceGalleryScreener : directed P(SameID)
+    TraceGalleryScreener --> CombinatorialStatsEngine : screened decisions
